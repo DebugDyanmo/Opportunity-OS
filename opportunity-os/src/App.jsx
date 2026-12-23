@@ -378,11 +378,23 @@ function AuthScreen({ onAuth }) {
     setError("");
     if (!uname || !pass) { setError("Username and password are required."); return; }
     if (submitMode === "signup" && !emailVal.trim()) { setError("Email is required to sign up."); return; }
+    if (submitMode === "reset" && !emailVal.trim()) { setError("Enter the email you signed up with."); return; }
     setBusy(true);
     // loadJSON resolves instantly from memory if this account was created/seeded
     // this session, and otherwise gives up after 2.5s rather than hanging.
     const existing = await loadJSON(`user:${uname}`, null);
-    if (submitMode === "signup") {
+    if (submitMode === "reset") {
+      // Browser-only check: enough for a demo, not real account recovery.
+      if (!existing?.hash || existing.email.toLowerCase() !== emailVal.trim().toLowerCase()) {
+        setError("That username and email don't match an account on this device."); setBusy(false); return;
+      }
+      const salt = crypto.randomUUID();
+      const record = { ...existing, salt, hash: await hashPassword(pass, salt) };
+      saveJSON(`user:${uname}`, record);
+      saveJSON("session", { username: uname });
+      setBusy(false);
+      onAuth(uname, record);
+    } else if (submitMode === "signup") {
       if (existing) { setError("That username is already taken. Try logging in instead."); setBusy(false); return; }
       const salt = crypto.randomUUID();
       const record = { username: uname, email: emailVal.trim(), salt, hash: await hashPassword(pass, salt), createdAt: new Date().toISOString() };
@@ -433,17 +445,22 @@ function AuthScreen({ onAuth }) {
           <Field label="Username">
             <input className="input" value={username} onChange={e => setUsername(e.target.value)} placeholder="e.g. ananya_r" autoCapitalize="none" />
           </Field>
-          {mode === "signup" && (
+          {mode !== "login" && (
             <Field label="Email">
               <input className="input" type="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="you@example.com" />
             </Field>
           )}
-          <Field label="Password">
+          <Field label={mode === "reset" ? "New password" : "Password"}>
             <input className="input" type="password" value={password} onChange={e => setPassword(e.target.value)} placeholder="••••••••" />
           </Field>
           {error && <div className="form-error"><AlertCircle size={14} /> {error}</div>}
+          {mode === "login" && error.startsWith("Incorrect password") && (
+            <button type="button" className="link-btn" onClick={() => { setMode("reset"); setPassword(""); setError(""); }}>
+              Forgot password?
+            </button>
+          )}
           <button type="submit" className="btn btn-primary btn-block" disabled={busy}>
-            {busy ? <Loader2 size={16} className="spin" /> : (mode === "login" ? "Log in" : "Create account")}
+            {busy ? <Loader2 size={16} className="spin" /> : (mode === "login" ? "Log in" : mode === "reset" ? "Reset password" : "Create account")}
             {!busy && <ArrowRight size={16} />}
           </button>
         </form>

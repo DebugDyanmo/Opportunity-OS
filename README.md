@@ -2,8 +2,6 @@
 
 A prototype that helps students find scholarships, jobs and internships, filter them by eligibility, and track applications.
 
-> **Sample data:** listings are hardcoded and their deadlines are made up. Amounts and eligibility rules are not verified. Check everything with the official provider.
-
 ## Features
 
 - Profile with education, skills, experience and document status
@@ -13,14 +11,6 @@ A prototype that helps students find scholarships, jobs and internships, filter 
 - Planner with priority order, timeline and Google Calendar links
 - Application statuses, notes and an auto-filled draft summary
 - Demo account, signup and a password reset that works in the same browser
-
-## Limitations
-
-- All data stays in your browser's local storage. There is no server.
-- Login is for demonstration only and is not secure authentication.
-- Document files are not uploaded or stored; only file names and statuses are.
-- Age, income and other official criteria are not checked.
-- If `VITE_AI_ENDPOINT` is set, your whole profile is sent to that address.
 
 ## Getting started
 

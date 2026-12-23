@@ -6,6 +6,7 @@ import {
   ArrowRight, Loader2, AlertCircle, Info, Trash2, Wand2, Landmark, IndianRupee,
   BadgeCheck, PenLine, Building2, ExternalLink
 } from "lucide-react";
+import { checkEligibility } from "./eligibility.js";
 
 /* ============================================================================
    DESIGN TOKENS  — see <style> block below for the full custom stylesheet.
@@ -753,7 +754,7 @@ function OpportunityCard({ opp, match, added, onAdd, onOpen, expanded }) {
 
       <div className="opp-facts-row2">
         <DeadlineNote iso={opp.deadline} />
-        <span className="opp-deadline-date">Due {fmtDate(opp.deadline)}</span>
+        <span className="opp-deadline-date">Sample date: {fmtDate(opp.deadline)}</span>
       </div>
 
       {officialUrl && (
@@ -793,7 +794,13 @@ function MatchScreen({ profile, applications, addToPlanner, bannerDismissed, dis
   const [sortBy, setSortBy] = useState("score");
   const [expandedId, setExpandedId] = useState(null);
 
-  const scored = useMemo(() => OPPORTUNITIES.map(opp => ({ opp, match: computeMatch(profile, opp) })), [profile]);
+  const scored = useMemo(() => OPPORTUNITIES
+    .filter(opp => checkEligibility(profile, opp).eligible)
+    .map(opp => ({ opp, match: computeMatch(profile, opp) })), [profile]);
+  const incomplete = OPPORTUNITIES.filter(opp => {
+    const r = checkEligibility(profile, opp);
+    return r.missing.length > 0 && r.failed.length === 0;
+  }).length;
 
   const filtered = useMemo(() => {
     let list = scored.filter(({ opp }) => {
@@ -814,7 +821,9 @@ function MatchScreen({ profile, applications, addToPlanner, bannerDismissed, dis
 
   return (
     <div className="screen-pad">
-      <Header title="Discover" subtitle={`${filtered.length} opportunities matched to your profile`} />
+      <Header title="Discover" subtitle={`${filtered.length} opportunities you may be eligible for`} />
+      <div className="hint-banner"><Info size={14} /> Sample data: deadlines are made up. Check every detail with the provider.</div>
+      {incomplete > 0 && <div className="hint-banner"><Info size={14} /> {incomplete} hidden until you complete your profile.</div>}
       <PremiumBanner dismissed={bannerDismissed} onDismiss={dismissBanner} onNotify={notifyPremium} />
 
       <div className="search-row">
@@ -869,7 +878,7 @@ function buildDraftText(profile, opp) {
 
   return `APPLICATION SUMMARY — ${opp.name}
 Provider: ${opp.provider}
-Filed for: ${opp.type.toUpperCase()}  |  Deadline: ${fmtDate(opp.deadline)}
+Filed for: ${opp.type.toUpperCase()}  |  Sample deadline: ${fmtDate(opp.deadline)}
 
 APPLICANT DETAILS
   Name: ${profile.name || "—"}
@@ -938,10 +947,10 @@ function buildCalendarUrl(opp) {
   const end = new Date(completeBy + "T00:00:00");
   end.setDate(end.getDate() + 1);
   const endIso = end.toISOString().slice(0, 10);
-  const details = `Complete and review your ${opp.type} draft. Application deadline: ${fmtDate(opp.deadline)}. Official source: ${officialUrlFor(opp) || "Check the provider website."}`;
+  const details = `Complete and review your ${opp.type} draft. Sample deadline (not real): ${fmtDate(opp.deadline)}. Official source: ${officialUrlFor(opp) || "Check the provider website."}`;
   const params = new URLSearchParams({
     action: "TEMPLATE",
-    text: `Complete ${opp.name} draft`,
+    text: `[Sample date] Complete ${opp.name} draft`,
     dates: `${calendarDate(completeBy)}/${calendarDate(endIso)}`,
     details,
   });
@@ -978,7 +987,7 @@ function DraftModal({ app, opp, profile, onClose, onSaveDraft }) {
         </div>
         <div className="reminder-note">
           <CalendarClock size={14} />
-          <span>Complete by <strong>{fmtDate(recommendedCompleteBy(opp.deadline))}</strong> to stay on track for the {fmtDate(opp.deadline)} deadline.</span>
+          <span>Complete by <strong>{fmtDate(recommendedCompleteBy(opp.deadline))}</strong> to stay on track for the {fmtDate(opp.deadline)} sample deadline.</span>
         </div>
         <textarea className="draft-area" value={draft} onChange={e => setDraft(e.target.value)} rows={16} />
         <div className="modal-actions">
@@ -1043,6 +1052,7 @@ function PlannerScreen({ applications, updateApp, removeApp, openDraft }) {
   return (
     <div className="screen-pad">
       <Header title="Planner" subtitle={`${enriched.length} planned · ${urgentCount} urgent within 7 days`} />
+      <div className="hint-banner"><Info size={14} /> Sample data: deadlines are made up. Check every detail with the provider.</div>
 
       <div className="segmented" style={{ marginBottom: 14 }}>
         <button className={view === "list" ? "segmented-btn active" : "segmented-btn"} onClick={() => setView("list")}>List</button>
@@ -1144,6 +1154,7 @@ function TrackerScreen({ applications, updateApp, openDraft }) {
   return (
     <div className="screen-pad">
       <Header title="Tracker" subtitle={`${enriched.length} applications in your pipeline`} />
+      <div className="hint-banner"><Info size={14} /> Sample data: deadlines are made up. Check every detail with the provider.</div>
 
       <div className="status-tabs">
         {STATUS_STEPS.map(s => (

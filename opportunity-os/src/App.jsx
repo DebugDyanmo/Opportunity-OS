@@ -159,54 +159,43 @@ function computeMatch(profile, opp) {
    top of memory, not a dependency the UI waits on.
 ============================================================================ */
 const memoryStore = {};
+const PREFIX = "opportunity-os:";
 
-function withTimeout(promise, ms) {
-  return Promise.race([
-    promise,
-    new Promise((_, reject) => setTimeout(() => reject(new Error("storage timeout")), ms)),
-  ]);
-}
-
+// localStorage keeps data across refreshes. memoryStore is the fallback when
+// storage is blocked or full, and holds the seeded demo account.
 async function loadJSON(key, fallback) {
-  if (Object.prototype.hasOwnProperty.call(memoryStore, key)) return memoryStore[key];
   try {
-    if (!window.storage || typeof window.storage.get !== "function") throw new Error("no storage bridge");
-    const r = await withTimeout(window.storage.get(key, false), 2500);
-    if (r && r.value) {
-      const v = JSON.parse(r.value);
-      memoryStore[key] = v;
-      return v;
-    }
-    return fallback;
-  } catch (e) {
-    return fallback;
-  }
+    const raw = window.localStorage.getItem(PREFIX + key);
+    if (raw !== null) return JSON.parse(raw);
+  } catch (e) { /* storage unavailable */ }
+  return Object.prototype.hasOwnProperty.call(memoryStore, key) ? memoryStore[key] : fallback;
 }
 
-// Writes to memory immediately (always succeeds, synchronously visible to
-// the rest of the app) and syncs to persistent storage in the background.
-// Callers should NOT need to await this for the UI to proceed.
 function saveJSON(key, value) {
   memoryStore[key] = value;
-  (async () => {
-    try {
-      if (!window.storage || typeof window.storage.set !== "function") return;
-      await withTimeout(window.storage.set(key, JSON.stringify(value), false), 2500);
-    } catch (e) {
-      console.error("background storage sync failed for", key, e);
-    }
-  })();
+  try {
+    window.localStorage.setItem(PREFIX + key, JSON.stringify(value));
+  } catch (e) {
+    console.error("could not save", key, e);
+  }
   return Promise.resolve(true);
 }
 
 function deleteKey(key) {
   delete memoryStore[key];
-  (async () => {
-    try {
-      if (!window.storage || typeof window.storage.delete !== "function") return;
-      await withTimeout(window.storage.delete(key, false), 2500);
-    } catch (e) { /* noop */ }
-  })();
+  try {
+    window.localStorage.removeItem(PREFIX + key);
+  } catch (e) { /* storage unavailable */ }
+}
+
+// Avoids keeping readable passwords in the browser. This is not real
+// authentication: that needs a server or a hosted auth service.
+async function hashPassword(password, salt) {
+  const enc = new TextEncoder();
+  const key = await crypto.subtle.importKey("raw", enc.encode(password), "PBKDF2", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits(
+    { name: "PBKDF2", hash: "SHA-256", salt: enc.encode(salt), iterations: 100000 }, key, 256);
+  return Array.from(new Uint8Array(bits), x => x.toString(16).padStart(2, "0")).join("");
 }
 
 /* ============================================================================
@@ -395,7 +384,8 @@ function AuthScreen({ onAuth }) {
     const existing = await loadJSON(`user:${uname}`, null);
     if (submitMode === "signup") {
       if (existing) { setError("That username is already taken. Try logging in instead."); setBusy(false); return; }
-      const record = { username: uname, email: emailVal.trim(), password: pass, createdAt: new Date().toISOString() };
+      const salt = crypto.randomUUID();
+      const record = { username: uname, email: emailVal.trim(), salt, hash: await hashPassword(pass, salt), createdAt: new Date().toISOString() };
       // Writes complete in memory immediately; persistence syncs in the background.
       saveJSON(`user:${uname}`, record);
       saveJSON(`profile:${uname}`, emptyProfile());
@@ -405,7 +395,10 @@ function AuthScreen({ onAuth }) {
       onAuth(uname, record);
     } else {
       if (!existing) { setError("No account found with that username. Try the demo account below, or sign up."); setBusy(false); return; }
-      if (existing.password !== pass) { setError("Incorrect password."); setBusy(false); return; }
+      const ok = existing.hash
+        ? existing.hash === await hashPassword(pass, existing.salt)
+        : existing.password === pass; // seeded demo account only
+      if (!ok) { setError("Incorrect password."); setBusy(false); return; }
       saveJSON("session", { username: uname });
       setBusy(false);
       onAuth(uname, existing);
